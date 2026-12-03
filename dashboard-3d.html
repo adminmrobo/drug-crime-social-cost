@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<script src="gate.js"></script>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>마약류 사회적 비용 3D 대시보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 정부 보고용 분석 도구. 차분하고 정확하게, 숫자와 근거가 먼저.
+   IDEA: 원자료에서 최종 지표까지 쌓아 올린 '집계 탑'과, 가정을 바꾸면 움직이는 '조절판'.
+   PICTURE: 네 개의 회전 가능한 3D 무대(체계도·집계 경로·암수율 곡면·B/C 곡면)와 옆의 조절·설명 패널.
+   COLOUR and TYPE: 흰 바탕, 코발트 제목띠, 분야별 5색, 손익분기선만 붉은색. Space Grotesk 숫자 + Noto Sans KR.
+   LAYOUT: 제목띠와 핵심 수치 → 네 보기 탭 → 무대(왼쪽)와 패널(오른쪽) → 표와 주석. 900px 아래에서는 세로로 쌓음. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#111522,#e8ebf5);--mute:light-dark(#5b6275,#9aa3b8);--line:light-dark(#d9deea,#262c40);--zone:light-dark(#eef2ff,#131a30);--strip:#1240e0;--warn:#d7263d;--acc:light-dark(#1240e0,#8ea8ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}
+.strip{background:var(--strip);color:#fff}
+.strip h1{font:600 clamp(26px,3.4vw,40px)/1.1 "Space Grotesk","Noto Sans KR",sans-serif;margin:0 0 6px;text-wrap:balance;max-width:28ch}
+.strip p{margin:0;max-width:74ch;opacity:.92}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:16px}
+.kpi{background:rgba(255,255,255,.12);border-radius:8px;padding:10px 12px}
+.kpi b{display:block;font:600 clamp(20px,2.2vw,26px)/1.15 "Space Grotesk","Noto Sans KR",sans-serif;white-space:nowrap}
+.kpi span{font-size:13px;opacity:.9}
+nav.tabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px max(4vw,16px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+nav.tabs a{min-height:44px;display:flex;align-items:center;padding:6px 14px;border:1px solid var(--line);border-radius:22px;color:var(--ink);text-decoration:none;font-size:15px}
+nav.tabs a[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.view{display:none}.view.on{display:block}
+.view h2{font-size:clamp(20px,2.2vw,26px);line-height:1.25;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 14px;max-width:80ch}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;height:min(70vh,640px);min-height:380px;background:var(--zone);border-radius:10px;overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.labels div{position:absolute;transform:translate(-50%,-140%);font-size:12px;white-space:nowrap;background:var(--bg);border:1px solid var(--line);padding:1px 6px;border-radius:4px;color:var(--ink)}
+.labels div.ax{background:none;border:0;color:var(--mute);transform:translate(-50%,-50%);font:500 12px "Space Grotesk","Noto Sans KR"}
+.labels div.big{font-weight:700;font-size:13px;border-color:var(--ink)}
+.labels div.red{color:var(--warn);border-color:var(--warn)}
+.nogl{position:absolute;inset:0;display:none;place-items:center;padding:20px;text-align:center;color:var(--mute)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button,select,input{font:inherit}
+.btn{min-height:44px;padding:6px 14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:22px;font-size:14px;cursor:pointer}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn:focus-visible,select:focus-visible,input:focus-visible,nav.tabs a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:13px;color:var(--mute)}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block;vertical-align:-1px;margin-right:5px}
+aside{border:1px solid var(--line);border-radius:10px;padding:16px;align-self:start}
+aside h3{font-size:17px;margin:0 0 6px;line-height:1.35}
+aside .val{font:600 clamp(24px,2.6vw,30px)/1.15 "Space Grotesk","Noto Sans KR";margin:4px 0 2px;white-space:nowrap}
+aside .val small{font-size:14px;color:var(--mute);font-weight:500}
+aside dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 8px;font-size:14px;margin:10px 0}
+aside dt{color:var(--mute)}aside dd{margin:0;overflow-wrap:anywhere}
+aside ol,aside ul{padding-left:20px;margin:6px 0 10px;font-size:14px}
+aside li{margin-bottom:4px}
+.ctl{margin:12px 0}
+.ctl label,.ctl .lb{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.ctl .row{display:flex;flex-wrap:wrap;gap:6px}
+.ctl .row .btn{min-height:40px;padding:4px 12px;font-size:13px}
+input[type=range]{width:100%;height:44px;accent-color:var(--strip)}
+select{width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+.chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 10px;font-size:14px}
+.chk label{display:flex;align-items:center;gap:6px;min-height:34px;color:var(--ink)}
+.chk input{width:18px;height:18px;accent-color:var(--strip)}
+.chk b{grid-column:1/-1;font-size:13px;color:var(--mute);margin-top:6px}
+.bars{margin:8px 0}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 6.5em;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.bar div{height:12px;border-radius:3px}
+.bar span:last-child{text-align:right;font-family:"Space Grotesk","Noto Sans KR";white-space:nowrap}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.kv div{background:var(--zone);border-radius:8px;padding:8px 10px}
+.kv b{display:block;font:600 19px/1.2 "Space Grotesk","Noto Sans KR";white-space:nowrap}
+.kv span{font-size:12px;color:var(--mute)}
+.kv .neg b{color:var(--warn)}
+.fig{position:relative;height:200px;margin-top:8px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.n{text-align:right;white-space:nowrap;font-family:"Space Grotesk","Noto Sans KR"}
+tr.hl td{background:var(--zone);font-weight:600}
+.scroll{overflow-x:auto}
+.note{font-size:13px;color:var(--mute);margin-top:8px;max-width:90ch}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);color:var(--mute);margin-left:4px}
+@media(max-width:600px){.stage{height:58vh}.bar{grid-template-columns:6em minmax(0,1fr) 5.5em}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band strip">
+<h1>마약류 사회적 비용 7조 5,185.5억 원은 어떻게 쌓이고, 무엇에 따라 달라지나</h1>
+<p>최종 보고서(v.12.01, 2025년 기준)의 확정 수치로 만든 3D 대시보드이다. 체계도, 1인당 비용의 집계 경로, 암수율에 따른 비용 추계, 재활교육 B/C의 조건별 변화를 네 개의 보기로 나누었다. 화면을 끌면 돌리고, 휠이나 두 손가락으로 확대한다.</p>
+<div class="kpis">
+<div class="kpi"><b>7조 5,185.5억 원</b><span>사회적 비용(암수율 10배), GDP의 0.28%</span></div>
+<div class="kpi"><b>3,212.6만 원</b><span>검거 사범 1인당 연간 비용</span></div>
+<div class="kpi"><b>12.28억 원</b><span>중독자 1명 생애비용(누적, 현재가치 3.97억 원)</span></div>
+<div class="kpi"><b>1.93</b><span>재활교육 B/C(관측 효과, 생애가치)</span></div>
+</div>
+</header>
+
+<nav class="tabs" aria-label="보기">
+<a href="#system">① 사회적 비용 체계도</a>
+<a href="#path">② 1인당 비용의 집계 경로</a>
+<a href="#lambda">③ 암수율별 비용 추계</a>
+<a href="#bc">④ B/C 조건별 분석</a>
+</nav>
+
+<section class="view band" id="v-system">
+<h2>세 개의 산정 체계가 원단위를 공유하되, 결과는 서로 더하지 않는다</h2>
+<p class="sub">가운데 탑은 연간 사회적 비용(18개 항목 → 5개 분야 → 총액)이다. 기둥 높이는 항목 금액(암수율 10배)의 제곱근에 비례한다. 왼쪽은 중독자 1명의 생애비용, 오른쪽은 교정 재활교육의 비용-편익이다. 기둥이나 점을 누르면 설명이 나온다.</p>
+<div class="main">
+<div><div class="stage" id="s1"><canvas></canvas><div class="labels"></div><div class="nogl">이 브라우저에서는 3D 화면을 그릴 수 없다. 오른쪽 패널과 아래 표로 같은 내용을 볼 수 있다.</div></div>
+<div class="tools"><button class="btn" id="s1rot" aria-pressed="true">자동 회전</button><button class="btn" id="s1names" aria-pressed="false">항목 이름 보기</button><button class="btn" id="s1home">처음 위치</button></div>
+<div class="legend" id="lg1"></div></div>
+<aside id="p1" aria-live="polite"></aside>
+</div>
+</section>
+
+<section class="view band" id="v-path">
+<h2>원자료 하나가 1인당 3,212.6만 원과 7조 5,185.5억 원으로 올라가는 경로</h2>
+<p class="sub">층은 계산 단계(원자료 → 원단위·배분비율 → 18개 항목 → 5개 분야 → 관측 총액·1인당 → 암수율 적용)이다. 점을 누르면 그 값의 출처와 위로 올라가는 계산 사슬이 빛나고, 패널에 단계별 금액과 검거 사범 1인당 금액이 나온다.</p>
+<div class="main">
+<div><div class="stage" id="s2"><canvas></canvas><div class="labels"></div><div class="nogl">이 브라우저에서는 3D 화면을 그릴 수 없다. 아래 표에서 항목별 1인당 비용을 볼 수 있다.</div></div>
+<div class="tools"><button class="btn" id="s2rot" aria-pressed="true">자동 회전</button><button class="btn" id="s2pc" aria-pressed="true">값: 1인당</button><button class="btn" id="s2home">처음 위치</button></div>
+<div class="tools" id="s2quick" role="group" aria-label="바로 보기"></div></div>
+<aside id="p2" aria-live="polite"></aside>
+</div>
+<div class="scroll"><table class="stack" id="t2"><thead><tr><th>분야</th><th>항목</th><th>관측 비용</th><th>검거 사범 1인당</th><th>암수율 10배</th><th>구성비</th></tr></thead><tbody></tbody></table></div>
+<p class="note">1인당 비용은 관측 비용을 2025년 검거 사범 23,403명으로 나눈 값이다. 사회적 비용(기본 모형)은 관측 총액 7,518.5억 원에 암수율 10을 곱한 값이다. 생산성 손실 3개 항목과 정신건강·복지는 임금·취업률·손실연수를 쓴 별도 추계값이다.</p>
+</section>
+
+<section class="view band" id="v-lambda">
+<h2>암수율과 적용 범위를 바꾸면 사회적 비용은 7,518.5억~21조 원 사이에서 움직인다</h2>
+<p class="sub">3D 곡면의 가로축은 암수율(1~30배), 깊이축은 암수율을 어느 항목에 적용하느냐(적용 범위), 높이는 사회적 비용이다. 세로 판은 현재 고른 암수율이다. 오른쪽에서 암수율, 적용 범위, 보고서의 민감도 가정을 바꿀 수 있다.</p>
+<div class="main">
+<div><div class="stage" id="s3"><canvas></canvas><div class="labels"></div><div class="nogl">이 브라우저에서는 3D 화면을 그릴 수 없다. 오른쪽 패널의 값은 그대로 계산된다.</div></div>
+<div class="tools"><button class="btn" id="s3rot" aria-pressed="false">자동 회전</button><button class="btn" id="s3home">처음 위치</button></div></div>
+<aside id="p3">
+<div class="ctl"><label for="lam">암수율 λ (검거 1명당 실제 사용자 수): <b id="lamv"></b></label>
+<input type="range" id="lam" min="1" max="30" step="0.01" value="10">
+<div class="row" id="lampre"></div></div>
+<div class="ctl"><span class="lb">적용 범위</span><select id="scope"></select></div>
+<details class="ctl"><summary style="cursor:pointer;min-height:36px">항목별로 직접 고르기</summary><div class="chk" id="items"></div></details>
+<div class="ctl"><span class="lb">보고서 민감도 가정</span><div class="chk" id="alts"></div></div>
+<div class="val" id="lamout"></div><div id="lamsub" class="note" style="margin-top:0"></div>
+<div class="kv" id="lamkv"></div>
+<div class="bars" id="lambars"></div>
+</aside>
+</div>
+<div class="scroll"><table id="t3"><thead><tr><th>보고서 산정 방식</th><th>암수율 적용</th><th>사회적 비용</th><th>GDP 대비</th></tr></thead><tbody></tbody></table></div>
+<p class="note">GDP는 2025년 명목 국내총생산 2,676조 7,000억 원(한국은행, 2026. 6. 9.)이다. 암수율 10배는 박성수(2018)와 같은 기준, 28.57배는 박성수·백민석(2019)의 민감도 값이다. 그 밖의 암수율은 이해를 돕기 위한 가상 값이다.</p>
+</section>
+
+<section class="view band" id="v-bc">
+<h2>재활 효과와 효과의 지속, 대상의 중독 경과에 따라 B/C는 이렇게 달라진다</h2>
+<p class="sub">3D 곡면의 가로축은 재활 효과(재복역 상대 감소율 0~30%), 깊이축은 대상 조건(중독 경과 × 효과 지속, 3년 내 재복역 기준), 높이는 B/C이다. 붉은 판이 B/C = 1(손익분기)이다. 오른쪽에서 조건을 고르면 해당 곡선과 점이 강조된다.</p>
+<div class="main">
+<div><div class="stage" id="s4"><canvas></canvas><div class="labels"></div><div class="nogl">이 브라우저에서는 3D 화면을 그릴 수 없다. 오른쪽 패널의 값은 그대로 계산된다.</div></div>
+<div class="tools"><button class="btn" id="s4rot" aria-pressed="false">자동 회전</button><button class="btn" id="s4home">처음 위치</button></div></div>
+<aside id="p4">
+<div class="ctl"><label for="eff">재활 효과 e: <b id="effv"></b></label>
+<input type="range" id="eff" min="0" max="0.30" step="0.001" value="0.0832366589">
+<div class="row" id="effpre"></div></div>
+<div class="ctl"><span class="lb">편익 범위</span><select id="scopeB"><option value="life">생애가치(1년차 이후 생애비용 감소)</option><option value="lo">3년 내 재복역 감소만: 형사사법분(하한)</option><option value="hi">3년 내 재복역 감소만: 전 항목(확장)</option></select></div>
+<div class="ctl"><span class="lb">대상의 중독 경과</span><div class="row" id="scen"></div></div>
+<div class="ctl"><span class="lb">효과 지속</span><div class="row" id="pers"></div></div>
+<div class="ctl"><span class="lb">평가 기준</span><select id="basis"><option value="pv">현재가치, 할인율 4.5%(보고서 기준)</option><option value="pv3">현재가치, 할인율 3%</option><option value="pv5">현재가치, 할인율 5%</option><option value="nom">누적(명목, 할인 없음)</option></select></div>
+<div class="ctl chk"><label><input type="checkbox" id="death">재활이 조기 사망을 줄이지 않는다고 가정</label></div>
+<div class="ctl"><label for="ncomp">이수 인원: <b id="ncv"></b></label><input type="range" id="ncomp" min="100" max="5000" step="1" value="1545"></div>
+<div class="val" id="bcout"></div><div id="bcsub" class="note" style="margin-top:0"></div>
+<div class="kv" id="bckv"></div>
+<div class="lb" style="font-size:14px;color:var(--mute);margin-top:10px">재활 효과에 따른 B/C 추이(현재 조건, 효과 지속별)</div>
+<div class="fig" id="trend"><svg role="img" aria-label="재활 효과에 따른 B/C 추이"></svg></div>
+</aside>
+</div>
+<div class="scroll"><table id="t4"><thead><tr><th>대상 조건</th><th>관측 8.3%</th><th>국내 문헌 19.2%</th><th>국외 문헌 20%</th><th>손익분기 효과</th></tr></thead><tbody></tbody></table></div>
+<p class="note" id="n4"></p>
+</section>
+
+<footer class="band note" style="border-top:1px solid var(--line)">자료: 박성수(세명대학교 경찰학과), 「마약류범죄와 교정기관 중독재활 체계의 사회적 비용 비교분석」 최종 보고서 v.12.01(2026. 12.); 대검찰청(2026); 교정본부 자료(2026. 11.); 본 연구 계산. 연간 사회적 비용, 생애비용, 재활 B/C는 기준이 달라 서로 더하지 않는다. 이 화면은 법무부 제출 검토용 자료이다.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+/* ================= 공통 데이터(보고서 v.12.01 확정값) ================= */
+const ARREST = 23403, GDP = 2676.7e12;
+const FC = {'형사사법':'#1240e0','고통비용':'#c2185b','생산성 손실':'#2e7d32','의료·복지':'#00838f','사회적 혼란·기타':'#ef6c00'};
+const FL = Object.keys(FC);
+const IT = [ // id, 이름, 분야, 관측값(원)
+ ['police','경찰','형사사법',138100689018.701],['pros','검찰','형사사법',19926742437.9798],['court','법원','형사사법',9899724058.24307],
+ ['prison','교도소','형사사법',195331338671.742],['hosp','국립법무병원','형사사법',510193094.872418],['prob','보호관찰소','형사사법',9050817840.60285],
+ ['pgs_add','중독자 고통','고통비용',185199190000],['pgs_d','사망 고통','고통비용',57441460000],
+ ['early','조기사망','생산성 손실',39626700000],['morb','이환·입원','생산성 손실',2252245909],['unemp','노동력 상실·미취업','생산성 손실',37055281736],
+ ['dmed','직접 의료비','의료·복지',4457898850],['imed','간접의료비','의료·복지',1698459461.85],['mh','정신건강·복지','의료·복지',1700000000],
+ ['crime2','2차 범죄','사회적 혼란·기타',11252102122.2868],['prev','예방·홍보·재활 예산','사회적 혼란·기타',36000000000],
+ ['family','가족 돌봄','사회적 혼란·기타',863598872.182569],['dui','마약류 운전','사회적 혼란·기타',1488192507.30593]
+].map(([id,n,f,v])=>({id,n,f,v}));
+const ITm = Object.fromEntries(IT.map(i=>[i.id,i]));
+const TOT = IT.reduce((a,i)=>a+i.v,0);
+const fSum = f => IT.filter(i=>i.f===f).reduce((a,i)=>a+i.v,0);
+
+/* ================= 형식 ================= */
+const won = (v,d=1) => { const a=Math.abs(v), s=v<0?'−':'';
+  if (a>=1e12){ const jo=Math.floor(a/1e12), ok=(a-jo*1e12)/1e8; return s+jo+'조 '+ok.toLocaleString('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d})+'억 원'; }
+  if (a>=1e8) return s+(a/1e8).toLocaleString('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d})+'억 원';
+  if (a>=1e4) return s+(a/1e4).toLocaleString('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d})+'만 원';
+  return s+Math.round(a).toLocaleString('ko-KR')+'원'; };
+const pct = (v,d=1) => (v*100).toLocaleString('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d})+'%';
+const num = (v,d=0) => v.toLocaleString('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ================= 3D 무대 도우미 ================= */
+const HAS3D = !!(window.THREE && THREE.OrbitControls);
+function Stage(el, o){
+  const canvas = el.querySelector('canvas'), lab = el.querySelector('.labels');
+  let renderer; try { renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true}); } catch(e){ return null; }
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(45,1,0.1,2000);
+  cam.position.set(...o.cam);
+  const ctl = new THREE.OrbitControls(cam, canvas); ctl.target.set(...o.target); ctl.enableDamping = true;
+  ctl.autoRotate = !!o.rotate && !reduce; ctl.autoRotateSpeed = 0.5;
+  scene.add(new THREE.AmbientLight(0xffffff,0.72)); const dl = new THREE.DirectionalLight(0xffffff,0.65); dl.position.set(40,90,30); scene.add(dl);
+  const S = {scene, cam, ctl, labels:[], pick:[], home:o.cam.slice(), target:o.target.slice(), el};
+  const resize = () => { const w=el.clientWidth, h=el.clientHeight; if(!w) return; renderer.setSize(w,h,false); cam.aspect=w/h; cam.fov=w<600?60:45; cam.updateProjectionMatrix(); };
+  const ro = new ResizeObserver(resize); ro.observe(el); resize();
+  const v = new THREE.Vector3(), ray = new THREE.Raycaster(), m = new THREE.Vector2(); let dn = null;
+  canvas.addEventListener('pointerdown', e => dn=[e.clientX,e.clientY]);
+  canvas.addEventListener('pointerup', e => { if(!dn||Math.hypot(e.clientX-dn[0],e.clientY-dn[1])>6) return;
+    const r = canvas.getBoundingClientRect(); m.set((e.clientX-r.left)/r.width*2-1, -((e.clientY-r.top)/r.height)*2+1);
+    ray.setFromCamera(m,cam); const hit = ray.intersectObjects(S.pick.filter(x=>x.visible));
+    o.onPick && o.onPick(hit.length ? hit[0].object.userData.id : null); });
+  S.frame = () => { ctl.update(); o.tick && o.tick(); renderer.render(scene,cam);
+    const W=el.clientWidth, H=el.clientHeight; let h='';
+    for (const L of S.labels){ if(L.show && !L.show()) continue; v.copy(L.p).project(cam); if(v.z>1||v.x<-1.1||v.x>1.1||v.y<-1.1||v.y>1.1) continue;
+      h += `<div class="${L.cls||''}" style="left:${((v.x+1)/2*W).toFixed(1)}px;top:${((1-v.y)/2*H).toFixed(1)}px">${L.html}</div>`; }
+    lab.innerHTML = h; };
+  S.reset = () => { cam.position.set(...S.home); ctl.target.set(...S.target); };
+  return S;
+}
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const lineMat = (c,op=0.6,dash) => dash ? new THREE.LineDashedMaterial({color:c,dashSize:dash,gapSize:dash*0.8,transparent:true,opacity:op}) : new THREE.LineBasicMaterial({color:c,transparent:true,opacity:op});
+function addLine(S, pts, mat){ const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat); if (mat.isLineDashedMaterial) l.computeLineDistances(); S.scene.add(l); return l; }
+function wireRot(btn, getS){ btn.onclick = () => { const S=getS(); if(!S) return; S.ctl.autoRotate=!S.ctl.autoRotate; btn.setAttribute('aria-pressed',S.ctl.autoRotate); }; }
+
+/* ================= ① 체계도 ================= */
+let S1=null, s1Sel=null, s1Names=false; const s1Obj={};
+const SECT = FL.map((f,i)=>({f, a0:i*2*Math.PI/5+0.12, a1:(i+1)*2*Math.PI/5-0.12}));
+const s1pos = {};
+const maxV = Math.max(...IT.map(i=>i.v));
+FL.forEach((f,fi)=>{ const its = IT.filter(i=>i.f===f), s=SECT[fi];
+  its.forEach((it,k)=>{ const a = s.a0+(s.a1-s.a0)*(its.length===1?0.5:k/(its.length-1)); const r=22; const h=2+20*Math.sqrt(it.v/maxV);
+    s1pos[it.id]={x:Math.cos(a)*r, z:Math.sin(a)*r, h}; });
+  const am=(s.a0+s.a1)/2; s1pos['F_'+f]={x:Math.cos(am)*13,y:30,z:Math.sin(am)*13}; });
+const S1INFO = {
+  total:{t:'연간 사회적 비용(기본 모형)', v:'7조 5,185.5억 원', d:[['관측 총액','7,518.5억 원(18개 항목 합계)'],['암수율','10배(박성수, 2018과 같음)'],['GDP 대비','0.28%'],['검거 사범 1인당','3,212.6만 원']], x:'18개 항목의 관측 비용을 5개 분야로 묶고, 관측 총액에 암수율 10을 곱하였다. 실제 지출액의 합계가 아니라 단속되지 않은 사용자까지 포함한 추정치이다.'},
+  life:{t:'중독자 1명의 생애 사회적 비용', v:'12.28억 원(B 기준, 누적)', d:[['현재가치(4.5%)','3.97억 원'],['A 조기회복','4.38억 원(중독 5년)'],['C 만성화','19.86억 원(중독 27년)'],['첫해 비용','0.32억 원(2.6%)']], x:'연간 산정의 1인당 원단위(반복 비용, 재검거 형사사법, 사망 고통, 노동능력 상실)를 중독 경과별 생존·재검거 모형에 넣어 평생 합산하였다. 연간 사회적 비용과 더하지 않는다.'},
+  bc:{t:'교정 재활교육의 비용-편익', v:'B/C 1.93(대표값)', d:[['투입 비용 ΔC','이수자 1인당 635.1만 원'],['편익 B','1,223.1만 원(현재가치)'],['재활 효과','관측 8.3%(재복역 상대 감소)'],['효과 지속','5년마다 절반씩 감소']], x:'생애비용 가운데 1년차 이후 현재가치(효과 지속 반영 1억 4,694.3만 원)에 재활 효과를 곱해 편익을 구하였다. 국내·국외 문헌 효과에서는 4.44·4.63이다.'}
+};
+function s1Panel(id){
+  const p = document.getElementById('p1');
+  if (!id){ p.innerHTML = `<h3>사회적 비용 산정 체계</h3><dl><dt>연간 비용</dt><dd>18개 항목 → 5개 분야 → 관측 총액 7,518.5억 원 → ×암수율 10 → 7조 5,185.5억 원</dd><dt>생애비용</dt><dd>연간 산정의 1인당 원단위로 중독자 1명이 평생 남기는 비용 12.28억 원</dd><dt>재활 B/C</dt><dd>생애비용 감소분(편익) ÷ 이수자 1인당 투입 비용 = 1.93</dd></dl><p class="note">점선은 원단위를 넘겨주는 관계이다. 세 결과는 기준이 달라 서로 더하지 않는다.</p>`; return; }
+  if (S1INFO[id]){ const I=S1INFO[id]; p.innerHTML=`<h3>${I.t}</h3><div class="val">${I.v}</div><dl>${I.d.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><p class="note">${I.x}</p>`; return; }
+  if (id.startsWith('F_')){ const f=id.slice(2), s=fSum(f); p.innerHTML=`<h3>${f}</h3><div class="val">${won(s*10)}<small> 암수율 10배</small></div><dl><dt>관측 비용</dt><dd>${won(s)}</dd><dt>1인당</dt><dd>${won(s/ARREST)}</dd><dt>구성비</dt><dd>${pct(s/TOT)}</dd><dt>항목</dt><dd>${IT.filter(i=>i.f===f).map(i=>esc(i.n)).join(', ')}</dd></dl>`; return; }
+  const it = ITm[id]; p.innerHTML = `<h3>${esc(it.n)} <span class="tag">${it.f}</span></h3><div class="val">${won(it.v*10)}<small> 암수율 10배</small></div><dl><dt>관측 비용</dt><dd>${won(it.v)}</dd><dt>검거 사범 1인당</dt><dd>${won(it.v/ARREST)}</dd><dt>전체 중 비중</dt><dd>${pct(it.v/TOT)}</dd><dt>분야 중 비중</dt><dd>${pct(it.v/fSum(it.f))}</dd></dl><p class="note">②번 보기에서 이 항목의 원자료와 집계 경로를 볼 수 있다.</p>`;
+}
+function initS1(){
+  S1 = Stage(document.getElementById('s1'), {cam:[92,70,96], target:[0,18,-6], rotate:true, onPick:id=>{ s1Sel=id; s1Panel(id); s1Refresh(); }});
+  if (!S1) return false;
+  const sc = S1.scene;
+  const disk = new THREE.Mesh(new THREE.CircleGeometry(30,72), new THREE.MeshBasicMaterial({color:0x1240e0,transparent:true,opacity:0.05,side:THREE.DoubleSide})); disk.rotation.x=-Math.PI/2; sc.add(disk);
+  SECT.forEach(s=>{ const g=new THREE.RingGeometry(16,29,24,1,s.a0,s.a1-s.a0); const mm=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:FC[s.f],transparent:true,opacity:0.12,side:THREE.DoubleSide})); mm.rotation.x=-Math.PI/2; mm.scale.y=-1; mm.position.y=0.06; sc.add(mm); });
+  const box = new THREE.BoxGeometry(2.4,1,2.4);
+  IT.forEach(it=>{ const p=s1pos[it.id]; const mm=new THREE.Mesh(box,new THREE.MeshLambertMaterial({color:FC[it.f],transparent:true})); mm.scale.y=p.h; mm.position.set(p.x,p.h/2,p.z); mm.userData.id=it.id; sc.add(mm); S1.pick.push(mm); s1Obj[it.id]=mm;
+    const fp=s1pos['F_'+it.f]; s1Obj['l_'+it.id]=addLine(S1,[V(p.x,p.h,p.z),V(fp.x,fp.y,fp.z)],lineMat(FC[it.f],0.45));
+    S1.labels.push({p:V(p.x,p.h+1,p.z), html:esc(it.n), show:()=>s1Names||s1Sel===it.id||(s1Sel&&s1Sel==='F_'+it.f)}); });
+  const sph = new THREE.SphereGeometry(1,24,16);
+  FL.forEach(f=>{ const p=s1pos['F_'+f], s=fSum(f); const mm=new THREE.Mesh(sph,new THREE.MeshLambertMaterial({color:FC[f],transparent:true})); mm.scale.setScalar(1.2+4*Math.sqrt(s/TOT)); mm.position.set(p.x,p.y,p.z); mm.userData.id='F_'+f; sc.add(mm); S1.pick.push(mm); s1Obj['F_'+f]=mm;
+    addLine(S1,[V(p.x,p.y,p.z),V(0,44,0)],lineMat(FC[f],0.6));
+    S1.labels.push({p:V(p.x,p.y+2.5,p.z), html:`${f} ${pct(s/TOT)}`}); });
+  const top=new THREE.Mesh(sph,new THREE.MeshLambertMaterial({color:0x111522})); top.scale.setScalar(3.2); top.position.set(0,44,0); top.userData.id='total'; sc.add(top); S1.pick.push(top);
+  S1.labels.push({p:V(0,48.5,0), html:'연간 사회적 비용 7조 5,185.5억 원', cls:'big'});
+  // 생애비용 위성(왼쪽 뒤)
+  const L0=V(-44,0,-14); [['A',4.38],['B',12.28],['C',19.86]].forEach(([k,v],i)=>{ const h=v*1.5; const mm=new THREE.Mesh(box,new THREE.MeshLambertMaterial({color:0x6a1b9a,transparent:true,opacity:i===1?1:0.55})); mm.scale.set(1.6,h,1.6); mm.position.set(L0.x+(i-1)*5,h/2,L0.z); mm.userData.id='life'; sc.add(mm); S1.pick.push(mm);
+    S1.labels.push({p:V(L0.x+(i-1)*5,h+1,L0.z), html:`${k} ${v}억`}); });
+  S1.labels.push({p:V(L0.x,36,L0.z), html:'생애비용(1인, 누적)', cls:'big'});
+  // B/C 위성(오른쪽 뒤)
+  const B0=V(44,0,-14); [['ΔC 635.1만',635.1,0x8a93a8],['B 1,223.1만',1223.1,0x5d4037]].forEach(([k,v,c],i)=>{ const h=v/60; const mm=new THREE.Mesh(box,new THREE.MeshLambertMaterial({color:c})); mm.scale.set(2.4,h,2.4); mm.position.set(B0.x+(i?3:-3),h/2,B0.z); mm.userData.id='bc'; sc.add(mm); S1.pick.push(mm);
+    S1.labels.push({p:V(B0.x+(i?3:-3),h+1,B0.z), html:k}); });
+  S1.labels.push({p:V(B0.x,36,B0.z), html:'재활 B/C 1.93', cls:'big'});
+  // 공유 관계(점선)
+  const curve=(a,b,hgt)=>new THREE.QuadraticBezierCurve3(a,V((a.x+b.x)/2,hgt,(a.z+b.z)/2),b).getPoints(40);
+  addLine(S1,curve(V(0,40,0),V(L0.x,32,L0.z),52),lineMat(0x6a1b9a,0.8,1.2));
+  addLine(S1,curve(V(L0.x+5,31,L0.z),V(B0.x-3,26,B0.z),60),lineMat(0x5d4037,0.8,1.2));
+  addLine(S1,curve(s1pos.prison?V(s1pos.prison.x,s1pos.prison.h,s1pos.prison.z):V(0,0,0),V(B0.x+3,26,B0.z),40),lineMat(0x8a93a8,0.6,0.8));
+  S1.labels.push({p:V(L0.x*0.55,40,L0.z*0.55-6), html:'1인당 원단위 공유', cls:'ax'});
+  S1.labels.push({p:V(0,58,-18), html:'생애비용 감소 = 편익', cls:'ax'});
+  return true;
+}
+function s1Refresh(){ if(!S1) return; IT.forEach(it=>{ const on=!s1Sel||s1Sel===it.id||s1Sel==='F_'+it.f||['total','life','bc'].includes(s1Sel); s1Obj[it.id].material.opacity=on?1:0.18; }); FL.forEach(f=>{ s1Obj['F_'+f].material.opacity=(!s1Sel||s1Sel==='F_'+f||ITm[s1Sel]?.f===f||['total','life','bc'].includes(s1Sel))?1:0.2; }); }
+document.getElementById('lg1').innerHTML = FL.map(f=>`<span><i style="background:${FC[f]}"></i>${f}</span>`).join('')+'<span><i style="background:#6a1b9a"></i>생애비용</span><span><i style="background:#5d4037"></i>재활 편익</span>';
+
+/* ================= ② 집계 경로 ================= */
+const ND=[]; const ED=[];
+const nd=(id,label,stage,cl,value,unit,note)=>ND.push({id,label,stage,cl,value,unit,note:note||''});
+const ed=(s,t)=>ED.push({s,t});
+nd('n_arrest','검거 사범 2025',0,'공통',23403,'명','대검찰청(2026)'); nd('n_l10','암수율 기본',0,'공통',10,'배','박성수(2018)과 같은 10배'); nd('n_l28','암수율 민감도',0,'공통',28.57,'배','박성수·백민석(2019)'); nd('n_cpi','물가 계수 2025/2024',0,'공통',1.021,'배','통계청 소비자물가지수');
+[['police','경찰','세출결산',13355826000000,'전체 검거',1290412,'마약류 검거',13343,''],['pros','검찰','총예산(2024)',1216260949210,'전체 처리(2024)',1405185,'마약류 처리(2024)',23022,'2025년 처리 인원이 집계되지 않아 2024년 예산·인원 사용'],['court','법원','형사소송 예산',248385213206,'형사공판 처리',347473,'마약류 인원',13849,''],['prison','교도소','세출결산',1699217000000,'전체 수용(12. 31.)',64626,'마약류 수용(12. 31.)',7429,'연말 미결 포함 수용 인원 기준'],['hosp','국립법무병원','세출결산',46654324120,'전체 인원',823,'마약류 인원',9,''],['prob','보호관찰소','세출결산',200934994240,'총 접수',41138,'마약류 접수',1853,'']].forEach(([k,n,bl,b,tl,t,dlab,d,note])=>{
+  nd(k+'_b',`${n} ${bl}`,0,'형사사법',b,'원'); nd(k+'_t',`${n} ${tl}`,0,'형사사법',t,'명'); nd(k+'_d',`${n} ${dlab}`,0,'형사사법',d,'명');
+  nd(k+'_r',`${n} 마약류 배분비율`,1,'형사사법',d/t,'비율',`${dlab} ÷ ${tl}`); nd(k,n,2,'형사사법',ITm[k].v,'원',`${bl} × 배분비율. ${note}`);
+  ed(k+'_t',k+'_r'); ed(k+'_d',k+'_r'); ed(k+'_b',k); ed(k+'_r',k); });
+nd('tx_n','치료보호 인원 2025',0,'고통비용',1649,'명'); nd('pgs_add_u','중독자 고통 원단위(2024)',0,'고통비용',110000000,'원','교통사고 중상 고통비용 2.2억 원 × 50%(연구진 가정)'); nd('death_n','약물중독 사망자(20~64세)',0,'고통비용',58,'명'); nd('pgs_d_u','사망 고통 원단위(2024)',0,'고통비용',970000000,'원','한국교통연구원(2025) 교통사고 원단위 준용');
+nd('pgs_add_u25','중독자 고통 원단위 × 물가',1,'고통비용',112310000,'원'); nd('pgs_d_u25','사망 고통 원단위 × 물가',1,'고통비용',990370000,'원');
+nd('pgs_add','중독자 고통',2,'고통비용',ITm.pgs_add.v,'원','치료보호 인원 × 원단위'); nd('pgs_d','사망 고통',2,'고통비용',ITm.pgs_d.v,'원','사망자 × 원단위');
+ed('pgs_add_u','pgs_add_u25'); ed('n_cpi','pgs_add_u25'); ed('pgs_d_u','pgs_d_u25'); ed('n_cpi','pgs_d_u25'); ed('tx_n','pgs_add'); ed('pgs_add_u25','pgs_add'); ed('death_n','pgs_d'); ed('pgs_d_u25','pgs_d');
+[['early','조기사망'],['morb','이환·입원'],['unemp','노동력 상실·미취업']].forEach(([k,n])=>{ nd(k+'_in',`${n} 손실 추계`,0,'생산성 손실',ITm[k].v,'원','임금·취업률·손실연수를 쓴 별도 추계'); nd(k,n,2,'생산성 손실',ITm[k].v,'원'); ed(k+'_in',k); });
+nd('claim','청구 진료비',0,'의료·복지',3017898850,'원'); nd('tx_budget','치료보호 지원 예산',0,'의료·복지',1440000000,'원'); nd('ind_rate','간접의료비 비율',0,'의료·복지',0.381,'비율','박성수(2018) 38.1%'); nd('mh_in','정신건강·복지 지원 추계',0,'의료·복지',1700000000,'원','별도 추계');
+nd('dmed','직접 의료비',2,'의료·복지',ITm.dmed.v,'원','청구 진료비 + 치료보호 지원 예산'); nd('imed','간접의료비',2,'의료·복지',ITm.imed.v,'원','직접 의료비 × 38.1%'); nd('mh','정신건강·복지',2,'의료·복지',ITm.mh.v,'원');
+ed('claim','dmed'); ed('tx_budget','dmed'); ed('dmed','imed'); ed('ind_rate','imed'); ed('mh_in','mh');
+nd('cr_n','상해·성폭력 연평균 인원(2021~2024)',0,'사회적 혼란·기타',800.25,'명','상해 323명, 성폭력 477.25명'); nd('attr','마약 상태 귀속 비율',0,'사회적 혼란·기타',0.25,'비율','연구진 가정'); nd('cr_u','범죄 1건당 단가(2008) × 물가',0,'사회적 혼란·기타',1.4306527607,'배','박경래 외(2010) 단가, 2008→2025 물가 1.431배');
+nd('cr_as','2차 범죄: 상해',1,'사회적 혼란·기타',2549223423.97,'원'); nd('cr_sx','2차 범죄: 성폭력',1,'사회적 혼란·기타',8702878698.32,'원');
+nd('crime2','2차 범죄',2,'사회적 혼란·기타',ITm.crime2.v,'원'); ['cr_n','attr','cr_u'].forEach(s=>{ed(s,'cr_as');ed(s,'cr_sx');}); ed('cr_as','crime2'); ed('cr_sx','crime2');
+nd('mfds','마약류 예방·재활 예산(2024)',0,'사회적 혼란·기타',37700000000,'원','2025년 예산이 집계되지 않아 2024년 값 사용'); nd('prev','예방·홍보·재활 예산',2,'사회적 혼란·기타',ITm.prev.v,'원','377억 원 − 정신건강·복지 17억 원(중복 제거)'); ed('mfds','prev'); ed('mh_in','prev');
+nd('fam_k','동거 가족 수(0.64명) × 가족 의료비 £450',0,'사회적 혼란·기타',0.6389342083,'명','Copello 외(2010), 환율·물가 환산'); nd('family','가족 돌봄',2,'사회적 혼란·기타',ITm.family.v,'원','치료보호 인원 × 동거 가족 × 1인당 의료비'); ed('tx_n','family'); ed('fam_k','family');
+nd('dui_n','마약류 운전 사고 2025',0,'사회적 혼란·기타',33,'건','경찰청(2026)'); nd('dui_u','교통사고 1건당 평균 비용(2023)',0,'사회적 혼란·기타',43163586.4,'원','한국교통연구원(2025)'); nd('dui','마약류 운전',2,'사회적 혼란·기타',ITm.dui.v,'원'); ed('dui_n','dui'); ed('dui_u','dui');
+const FK={'형사사법':'f_cj','고통비용':'f_pgs','생산성 손실':'f_prod','의료·복지':'f_med','사회적 혼란·기타':'f_soc'};
+FL.forEach(f=>{ nd(FK[f],`${f} 소계`,3,f,fSum(f),'원'); IT.filter(i=>i.f===f).forEach(i=>ed(i.id,FK[f])); ed(FK[f],'total'); });
+nd('total','관측 총액(암수율 미반영)',4,'총괄',TOT,'원','18개 항목 합계'); nd('per','검거 사범 1인당 비용',4,'총괄',TOT/ARREST,'원','관측 총액 ÷ 검거 사범 23,403명'); ed('total','per'); ed('n_arrest','per');
+nd('lam10','사회적 비용(암수율 10배)',5,'총괄',TOT*10,'원','관측 총액 × 10'); nd('lam28','사회적 비용(암수율 28.57배)',5,'총괄',TOT*28.57,'원','관측 총액 × 28.57'); ed('total','lam10'); ed('n_l10','lam10'); ed('total','lam28'); ed('n_l28','lam28'); ed('per','lam10'); ed('per','lam28');
+const NB = Object.fromEntries(ND.map(n=>[n.id,n]));
+const CLC2 = Object.assign({}, FC, {'공통':'#546e7a','총괄':'#111522'});
+const STG = ['0 원자료','1 원단위·배분비율','2 세부 항목(18개)','3 분야 소계(5개)','4 관측 총액·1인당','5 암수율 적용'];
+const up={}, dn2={}; ED.forEach(e=>{(up[e.t]=up[e.t]||[]).push(e.s);(dn2[e.s]=dn2[e.s]||[]).push(e.t);});
+const lineage = id => { const s=new Set([id]); const w=(i,d)=>((d?up[i]:dn2[i])||[]).forEach(j=>{ if(!s.has(j)){s.add(j);w(j,d);} }); w(id,true); w(id,false); return s; };
+const fmtN = n => n.unit==='원'?won(n.value): n.unit==='비율'?pct(n.value,2): n.unit==='명'||n.unit==='건'? num(n.value, n.value%1?2:0)+n.unit : num(n.value, n.value%1?3:0)+' '+n.unit;
+const perCap = n => n.stage>=2 && n.unit==='원' && !['per','lam10','lam28'].includes(n.id);
+let S2=null, s2Sel=null, s2PC=true; const s2Mesh={}, s2Line=[]; const s2pos={}; const H2=7.5;
+(function layout(){ const SEC2=FL; const g={};
+  ND.forEach(n=>{ (g[n.cl+'|'+n.stage]=g[n.cl+'|'+n.stage]||[]).push(n); });
+  Object.values(g).forEach(arr=>arr.forEach((n,i)=>{ const y=n.stage*H2;
+    if (n.cl==='공통'||n.cl==='총괄'){ const a=i/Math.max(arr.length,1)*Math.PI*2+(n.cl==='공통'?0.4:0); const r=n.cl==='공통'?5:(arr.length>1?4.5:0); s2pos[n.id]=[Math.cos(a)*r,y,Math.sin(a)*r]; return; }
+    const sec=SEC2.indexOf(n.cl), span=2*Math.PI/5, R=Math.max(30-n.stage*6,6);
+    const cols=Math.max(1,Math.ceil(Math.sqrt(arr.length*1.8))); const row=Math.floor(i/cols), col=i%cols, nc=Math.min(cols,arr.length-row*cols);
+    const a=sec*span+span/2+((col-(nc-1)/2)/Math.max(cols,1))*span*0.85; const rr=R-row*3.4; s2pos[n.id]=[Math.cos(a)*rr,y,Math.sin(a)*rr]; })); })();
+const particles=[];
+function initS2(){
+  S2 = Stage(document.getElementById('s2'), {cam:[64,54,64], target:[0,18,0], rotate:true, onPick:id=>s2Select(id), tick:()=>{ if(reduce) return; const t=performance.now()/1400; particles.forEach((p,k)=>{ const f=(t+k*0.37)%1; p.m.position.lerpVectors(p.a,p.b,f); }); }});
+  if(!S2) return false; const sc=S2.scene;
+  for(let s=0;s<6;s++){ const r=Math.max(30-s*6,6)+6; const disk=new THREE.Mesh(new THREE.CircleGeometry(r,64),new THREE.MeshBasicMaterial({color:0x1240e0,transparent:true,opacity:0.045,side:THREE.DoubleSide,depthWrite:false})); disk.rotation.x=-Math.PI/2; disk.position.y=s*H2; sc.add(disk);
+    addLine(S2,new THREE.EllipseCurve(0,0,r,r).getPoints(90).map(p=>V(p.x,s*H2,p.y)),lineMat(0x9fb0e8,0.5));
+    S2.labels.push({p:V(r,s*H2,0),html:STG[s],cls:'ax'}); }
+  const sph=new THREE.SphereGeometry(1,20,14);
+  ND.forEach(n=>{ const m=new THREE.Mesh(sph,new THREE.MeshLambertMaterial({color:CLC2[n.cl],transparent:true})); const sz=0.6+n.stage*0.16+(n.cl==='총괄'?0.5:0); m.scale.setScalar(sz); m.position.set(...s2pos[n.id]); m.userData.id=n.id; sc.add(m); S2.pick.push(m); s2Mesh[n.id]=m;
+    S2.labels.push({p:V(...s2pos[n.id]).add(V(0,sz+0.4,0)), html:'', node:n, show:()=>{ const rel=s2Sel?lineage(s2Sel):null; return rel? rel.has(n.id)&&(n.stage>=2||rel.size<30||n.id===s2Sel) : (n.stage>=3); }}); });
+  S2.labels.forEach(L=>{ if(!L.node) return; Object.defineProperty(L,'html',{get(){ const n=L.node; const v=s2PC&&perCap(n)?won(n.value/ARREST)+'/인':fmtN(n); return `${esc(n.label)} · ${v}`; }}); Object.defineProperty(L,'cls',{get(){ return L.node.id===s2Sel?'big':''; }}); });
+  ED.forEach(e=>{ const l=addLine(S2,[V(...s2pos[e.s]),V(...s2pos[e.t])],lineMat(0x8a93a8,0.45)); l.userData=e; s2Line.push(l); });
+  return true;
+}
+function s2Select(id){ s2Sel=id; s2Panel(id);
+  if(!S2) return; const rel=id?lineage(id):null;
+  ND.forEach(n=>{ s2Mesh[n.id].material.opacity = rel&&!rel.has(n.id)?0.12:1; });
+  s2Line.forEach(l=>{ const on=rel? rel.has(l.userData.s)&&rel.has(l.userData.t):true; l.material.opacity=on?(rel?0.95:0.45):0.05; l.material.color.set(on&&rel?0x1240e0:0x8a93a8); });
+  particles.forEach(p=>S2.scene.remove(p.m)); particles.length=0;
+  if(rel){ const g=new THREE.SphereGeometry(0.35,10,8); ED.filter(e=>rel.has(e.s)&&rel.has(e.t)).forEach(e=>{ const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0xd7263d})); S2.scene.add(m); particles.push({m,a:V(...s2pos[e.s]),b:V(...s2pos[e.t])}); });
+    S2.ctl.autoRotate=false; document.getElementById('s2rot').setAttribute('aria-pressed','false'); }
+}
+function chainUp(id){ // 위로 올라가는 대표 사슬
+  const out=[id]; let cur=id; const pref=['lam10','per','total']; let guard=0;
+  while(dn2[cur]&&guard++<8){ const nx=dn2[cur].slice().sort((a,b)=>(pref.indexOf(a)+1||9)-(pref.indexOf(b)+1||9)||NB[a].stage-NB[b].stage)[0]; if(nx==='per'&&cur!=='total'){ out.push('total'); cur='total'; continue; } out.push(nx); cur=nx; if(nx==='lam10') break; }
+  if(!out.includes('per') && out.includes('total')) out.splice(out.indexOf('total')+1,0,'per');
+  return [...new Set(out)];
+}
+function s2Panel(id){ const p=document.getElementById('p2');
+  if(!id){ p.innerHTML=`<h3>점이나 바로 보기 단추를 누른다</h3><p class="note" style="margin-top:4px">각 점은 계산에 쓰인 값이다. 누르면 그 값이 어디서 와서 어디로 올라가는지 빛나고, 아래에 단계별 금액이 나온다.</p><dl>${STG.map(s=>`<dt>${s.split(' ')[0]}층</dt><dd>${s.slice(2)}</dd>`).join('')}</dl>`; return; }
+  const n=NB[id]; const ins=(up[id]||[]).map(i=>NB[i]);
+  const ch=chainUp(id).filter(i=>NB[i].stage>=n.stage);
+  p.innerHTML=`<h3>${esc(n.label)} <span class="tag">${esc(n.cl)}</span></h3><div class="val">${fmtN(n)}</div>${perCap(n)?`<div class="note" style="margin:0">검거 사범 1인당 ${won(n.value/ARREST)}</div>`:''}
+  <dl><dt>층</dt><dd>${STG[n.stage]}</dd>${n.note?`<dt>산식·근거</dt><dd>${esc(n.note)}</dd>`:''}</dl>
+  ${ins.length?`<b>들어오는 값</b><ul>${ins.map(m=>`<li>${esc(m.label)}: ${fmtN(m)}</li>`).join('')}</ul>`:''}
+  <b>위로 올라가는 경로</b><ol>${ch.map(i=>{ const m=NB[i]; return `<li>${esc(m.label)}: ${fmtN(m)}${perCap(m)?` (1인당 ${won(m.value/ARREST)})`:''}</li>`; }).join('')}</ol>`;
+}
+const QUICK=[['prison_b','교도소 세출결산'],['police','경찰'],['pgs_add','중독자 고통'],['early','조기사망'],['prev','예방 예산'],['per','1인당 3,212.6만 원'],['lam10','7조 5,185.5억 원']];
+document.getElementById('s2quick').innerHTML=QUICK.map(([id,t])=>`<button class="btn" data-q="${id}">${t}</button>`).join('')+'<button class="btn" data-q="">선택 해제</button>';
+document.getElementById('s2quick').addEventListener('click',e=>{ const b=e.target.closest('button[data-q]'); if(b) s2Select(b.dataset.q||null); });
+document.querySelector('#t2 tbody').innerHTML = FL.map(f=>IT.filter(i=>i.f===f).map(i=>`<tr><td>${f}</td><td>${esc(i.n)}</td><td class="n">${won(i.v)}</td><td class="n">${won(i.v/ARREST)}</td><td class="n">${won(i.v*10)}</td><td class="n">${pct(i.v/TOT)}</td></tr>`).join('')+`<tr class="hl"><td>${f}</td><td>소계</td><td class="n">${won(fSum(f))}</td><td class="n">${won(fSum(f)/ARREST)}</td><td class="n">${won(fSum(f)*10)}</td><td class="n">${pct(fSum(f)/TOT)}</td></tr>`).join('')+`<tr class="hl"><td>합계</td><td>—</td><td class="n">${won(TOT)}</td><td class="n">${won(TOT/ARREST)}</td><td class="n">${won(TOT*10)}</td><td class="n">100.0%</td></tr>`;
+
+/* ================= ③ 암수율 ================= */
+const CJ=['police','pros','court','prison','hosp','prob'];
+const SCOPES=[
+ {id:'all',n:'전 항목에 적용(기본 모형)',set:IT.map(i=>i.id)},
+ {id:'cjr',n:'형사사법은 실제 지출',set:IT.map(i=>i.id).filter(i=>!CJ.includes(i))},
+ {id:'cjp',n:'형사사법·예방 예산은 실제 지출',set:IT.map(i=>i.id).filter(i=>!CJ.includes(i)&&i!=='prev')},
+ {id:'b3',n:'근거가 분명한 3개 항목에만',set:['unemp','pgs_add','family']},
+ {id:'none',n:'적용하지 않음(관측 비용)',set:[]},
+ {id:'custom',n:'직접 고른 항목',set:null}];
+const ALTS=[{id:'prison',n:'교도소: 1일 평균 수용 인원 기준',item:'prison',d:-990.57e8},{id:'pgs',n:'고통비용: 본인 고통만 반영',item:'pgs_add',d:-1577.20e8},{id:'crime2',n:'2차 범죄: 하한 45.0억 원',item:'crime2',d:45.0e8-ITm.crime2.v}];
+let lam=10, scope='all', custom=new Set(IT.map(i=>i.id)), alts=new Set();
+const vOf = id => ITm[id].v + ALTS.filter(a=>alts.has(a.id)&&a.item===id).reduce((s,a)=>s+a.d,0);
+const setOf = sid => sid==='custom'? custom : new Set(SCOPES.find(s=>s.id===sid).set);
+const costAt = (L,sid) => { const st=setOf(sid); return IT.reduce((a,i)=>a+vOf(i.id)*(st.has(i.id)?L:1),0); };
+let S3=null; const s3={rows:{}}; const LX=l=>(l-15.5)*2.2, LY=v=>v/1e12*1.5, LZ=k=>(k-2.5)*7;
+function ribbon(sid,k){ const pts=[], top=[]; for(let i=0;i<=58;i++){ const L=1+i*0.5; const y=LY(costAt(L,sid)); pts.push(LX(L),0,LZ(k), LX(L),y,LZ(k)); top.push(V(LX(L),y,LZ(k))); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3)); const idx=[]; for(let i=0;i<58;i++){ const a=i*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); } g.setIndex(idx); g.computeVertexNormals(); return {g,top}; }
+function initS3(){
+  S3=Stage(document.getElementById('s3'),{cam:[58,40,62],target:[0,10,0],rotate:false});
+  if(!S3) return false; const sc=S3.scene;
+  const grid=new THREE.GridHelper(70,14,0xb8c3e6,0xd9deea); grid.position.y=0; sc.add(grid);
+  [1,10,20,28.57,30].forEach(L=>S3.labels.push({p:V(LX(L),-1.5,LZ(5.9)),html:`λ ${L}`,cls:'ax'}));
+  [5,10,15,20].forEach(t=>{ addLine(S3,[V(LX(1),LY(t*1e12),LZ(-0.6)),V(LX(30),LY(t*1e12),LZ(-0.6))],lineMat(0x9aa3b8,0.4)); S3.labels.push({p:V(LX(30)+3,LY(t*1e12),LZ(-0.6)),html:`${t}조`,cls:'ax'}); });
+  const plane=new THREE.Mesh(new THREE.PlaneGeometry(46,38),new THREE.MeshBasicMaterial({color:0x1240e0,transparent:true,opacity:0.08,side:THREE.DoubleSide,depthWrite:false})); plane.rotation.y=Math.PI/2; sc.add(plane); s3.plane=plane;
+  SCOPES.forEach((s,k)=>{ const m=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({color:k===5?0x546e7a:0x1240e0,transparent:true,opacity:0.3,side:THREE.DoubleSide})); sc.add(m);
+    const l=addLine(S3,[V(0,0,0),V(0,0,0)],lineMat(0x1240e0,0.9)); const mk=new THREE.Mesh(new THREE.SphereGeometry(0.9,16,12),new THREE.MeshLambertMaterial({color:0xd7263d})); sc.add(mk);
+    s3.rows[s.id]={m,l,mk,k}; S3.labels.push({p:V(LX(30)+2,0,LZ(k)),html:s.n,cls:'ax',show:()=>true,dyn:s.id}); S3.labels.push({p:mk.position,html:'',vlabel:s.id,show:()=>s.id===scope}); });
+  S3.labels.forEach(L=>{ if(L.vlabel) Object.defineProperty(L,'html',{get(){ return won(costAt(lam,L.vlabel)); }}); if(L.vlabel) L.cls='big'; if(L.dyn) Object.defineProperty(L,'p',{get(){ const r=s3.rows[L.dyn]; return V(LX(30)+2, (r.top?r.top[r.top.length-1].y:0)+1.5, LZ(r.k)); }}); });
+  return true;
+}
+function s3Draw(){
+  if(S3){ SCOPES.forEach(s=>{ const r=s3.rows[s.id]; const {g,top}=ribbon(s.id,r.k); r.m.geometry.dispose(); r.m.geometry=g; r.top=top; r.l.geometry.dispose(); r.l.geometry=new THREE.BufferGeometry().setFromPoints(top);
+      const on=s.id===scope; r.m.material.opacity=on?0.55:0.16; r.l.material.opacity=on?1:0.4; r.l.material.color.set(on?0xd7263d:0x1240e0); r.mk.position.set(LX(lam),LY(costAt(lam,s.id)),LZ(r.k)); r.mk.scale.setScalar(on?1.3:0.6); });
+    s3.plane.position.set(LX(lam),16,LZ(2.5)); }
+  const c=costAt(lam,scope), base=TOT*10, st=setOf(scope);
+  document.getElementById('lamv').textContent = num(lam,2).replace(/\.00$/,'')+'배';
+  document.getElementById('lamout').innerHTML = `${won(c)}<small> 사회적 비용</small>`;
+  document.getElementById('lamsub').textContent = `${SCOPES.find(s=>s.id===scope).n}${alts.size?' · 민감도 가정 '+alts.size+'개 적용':''}`;
+  const kv=[[`${num(c/GDP*100,2)}%`,'GDP 대비'],[`${num(Math.round(ARREST*lam))}명`,'추정 사용자 수(검거 × λ)'],[won(c/(ARREST*lam)),'추정 사용자 1인당'],[(c-base>=0?'+':'')+won(c-base),'기본 모형 대비']];
+  document.getElementById('lamkv').innerHTML = kv.map(([a,b],i)=>`<div class="${i===3&&c<base?'neg':''}"><b>${a}</b><span>${b}</span></div>`).join('');
+  const fv=FL.map(f=>[f,IT.filter(i=>i.f===f).reduce((a,i)=>a+vOf(i.id)*(st.has(i.id)?lam:1),0)]); const mx=Math.max(...fv.map(x=>x[1]));
+  document.getElementById('lambars').innerHTML = fv.map(([f,v])=>`<div class="bar"><span>${f}</span><div style="width:${(v/mx*100).toFixed(1)}%;background:${FC[f]}"></div><span>${won(v)}</span></div>`).join('');
+  document.querySelectorAll('#lampre .btn').forEach(b=>b.setAttribute('aria-pressed',Math.abs(+b.dataset.l-lam)<1e-9));
+  document.querySelectorAll('#items input').forEach(x=>{ x.checked=st.has(x.value); });
+}
+document.getElementById('lampre').innerHTML=[[1,'1배(관측)'],[10,'10배(기본)'],[28.57,'28.57배(민감도)']].map(([l,t])=>`<button class="btn" data-l="${l}">${t}</button>`).join('');
+document.getElementById('lampre').addEventListener('click',e=>{ const b=e.target.closest('button[data-l]'); if(!b) return; lam=+b.dataset.l; document.getElementById('lam').value=lam; s3Draw(); });
+document.getElementById('lam').addEventListener('input',e=>{ lam=+e.target.value; s3Draw(); });
+document.getElementById('scope').innerHTML=SCOPES.map(s=>`<option value="${s.id}">${s.n}</option>`).join('');
+document.getElementById('scope').addEventListener('change',e=>{ scope=e.target.value; s3Draw(); });
+document.getElementById('items').innerHTML=FL.map(f=>`<b>${f}</b>`+IT.filter(i=>i.f===f).map(i=>`<label><input type="checkbox" value="${i.id}">${esc(i.n)}</label>`).join('')).join('');
+document.getElementById('items').addEventListener('change',e=>{ if(e.target.type!=='checkbox') return; custom=new Set([...document.querySelectorAll('#items input:checked')].map(x=>x.value)); scope='custom'; document.getElementById('scope').value='custom'; s3Draw(); });
+document.getElementById('alts').innerHTML=ALTS.map(a=>`<label><input type="checkbox" value="${a.id}">${a.n}</label>`).join('');
+document.getElementById('alts').addEventListener('change',e=>{ alts=new Set([...document.querySelectorAll('#alts input:checked')].map(x=>x.value)); s3Draw(); });
+document.querySelector('#t3 tbody').innerHTML=[['기본 모형','전 항목 10배','all',10],['민감도 모형','전 항목 28.57배','all',28.57],['관측 비용','미반영','none',1],['형사사법 실제 지출','형사사법 제외 10배','cjr',10],['형사사법·예방 예산 실제 지출','두 분야 제외 10배','cjp',10],['근거가 분명한 항목','3개 항목만 10배','b3',10]].map(([a,b,s,L])=>{ const v=IT.reduce((x,i)=>x+i.v*(setOf(s).has(i.id)?L:1),0); return `<tr><td>${a}</td><td>${b}</td><td class="n">${won(v)}</td><td class="n">${num(v/GDP*100,2)}%</td></tr>`; }).join('');
+
+/* ================= ④ B/C ================= */
+const BASE = {"A|pv|3년 한정": 58076493, "A|pv|5년 반감": 85774912, "A|pv|평생 유지": 154091807, "A|nom|3년 한정": 86072211, "A|nom|5년 반감": 143487580, "A|nom|평생 유지": 406660084, "A|pv3|3년 한정": 61952611, "A|pv3|5년 반감": 93943858, "A|pv3|평생 유지": 179567047, "A|pv5|3년 한정": 56956886, "A|pv5|5년 반감": 83412632, "A|pv5|평생 유지": 147215355, "B|pv|3년 한정": 78991006, "B|pv|5년 반감": 146943021, "B|pv|평생 유지": 364996881, "B|nom|3년 한정": 116181539, "B|nom|5년 반감": 262792376, "B|nom|평생 유지": 1196284907, "B|pv3|3년 한정": 84193673, "B|pv3|5년 반감": 163383632, "B|pv3|평생 유지": 447274452, "B|pv5|3년 한정": 77483041, "B|pv5|5년 반감": 142200437, "B|pv5|평생 유지": 343195972, "C|pv|3년 한정": 102595971, "C|pv|5년 반감": 203568933, "C|pv|평생 유지": 558506376, "C|nom|3년 한정": 143837351, "C|nom|5년 반감": 358703115, "C|nom|평생 유지": 1954617278, "C|pv3|3년 한정": 108575629, "C|pv3|5년 반감": 226050134, "C|pv3|평생 유지": 693173538, "C|pv5|3년 한정": 100842065, "C|pv5|5년 반감": 197050365, "C|pv5|평생 유지": 523092362}; // 모형 산출: 1년차 이후 생애비용 × 효과 지속(원/인)
+const DC = 6351000, R0 = 0.0287410387/0.0832366589, DISC = 0.944333, SCR = {lo:50357000, hi:66553000};
+const SCN=[['A','A 조기회복'],['B','B 기준'],['C','C 만성화']], PERS=[['3년 한정','3년 유지'],['5년 반감','5년마다 절반씩'],['평생 유지','평생 유지']];
+const EP=[[0.0832366589,'관측 8.3%'],[0.192,'국내 19.2%'],[0.20,'국외 20%']];
+let eff=0.0832366589, scenB='B', pers='5년 반감', basis='pv', scopeB='life', death=false, ncomp=1545;
+const deathOK = () => scenB==='B' && basis==='pv';
+const baseOf = (s,p,b,dth) => BASE[`${s}|${b}|${p}`] * (dth && s==='B' && b==='pv' ? (1-0.491) : 1);
+const benefit = (e,s,p,b,sc,dth) => sc==='life' ? e*baseOf(s,p,b,dth) : e*R0*SCR[sc]*DISC;
+const ROWS = [...SCN.flatMap(([s,sn])=>PERS.map(([p,pn])=>({s,p,sc:'life',n:`${sn} · ${pn}`}))),{s:'B',p:'5년 반감',sc:'lo',n:'3년 내 재복역(하한)'},{s:'B',p:'5년 반감',sc:'hi',n:'3년 내 재복역(확장)'}];
+let S4=null; const s4={rows:[]}; const YMAX=12; const EX=e=>(e*100-15)*2, BY=v=>Math.min(v,YMAX)*2.6, RZ=k=>(k-5)*5;
+function initS4(){
+  S4=Stage(document.getElementById('s4'),{cam:[60,44,58],target:[0,10,0],rotate:false});
+  if(!S4) return false; const sc=S4.scene;
+  const grid=new THREE.GridHelper(70,14,0xb8c3e6,0xd9deea); sc.add(grid);
+  const one=new THREE.Mesh(new THREE.PlaneGeometry(64,48),new THREE.MeshBasicMaterial({color:0xd7263d,transparent:true,opacity:0.13,side:THREE.DoubleSide,depthWrite:false})); one.rotation.x=-Math.PI/2; one.position.y=BY(1); sc.add(one);
+  S4.labels.push({p:V(EX(0.30)+4,BY(1),RZ(-0.8)),html:'B/C = 1(손익분기)',cls:'red'});
+  [0,0.1,0.2,0.3].forEach(e=>S4.labels.push({p:V(EX(e),-1.5,RZ(11.2)),html:`${e*100}%`,cls:'ax'}));
+  [2,4,6,8,10,12].forEach(t=>S4.labels.push({p:V(EX(0)-3,BY(t),RZ(-0.8)),html:t===12?'12 이상':String(t),cls:'ax'}));
+  EP.forEach(([e,t])=>{ addLine(S4,[V(EX(e),0,RZ(-0.6)),V(EX(e),0,RZ(10.6))],lineMat(0x5d4037,0.6,0.6)); });
+  ROWS.forEach((r,k)=>{ const m=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({color:r.sc==='life'?['#2e7d32','#1240e0','#6a1b9a'][['A','B','C'].indexOf(r.s)]:'#8a93a8',transparent:true,opacity:0.25,side:THREE.DoubleSide})); sc.add(m);
+    const l=addLine(S4,[V(0,0,0),V(0,0,0)],lineMat(0x111522,0.5)); const mk=new THREE.Mesh(new THREE.SphereGeometry(0.8,16,12),new THREE.MeshLambertMaterial({color:0xd7263d})); sc.add(mk);
+    s4.rows.push({r,m,l,mk,k}); S4.labels.push({p:V(EX(0.30)+2,0,RZ(k)),html:esc(r.n),cls:'ax'}); });
+  s4.cur={p:V(0,0,0),html:''}; S4.labels.push({get p(){return s4.cur.p;},get html(){return s4.cur.html;},cls:'big'});
+  return true;
+}
+const isCur = r => r.sc===scopeB && (r.sc!=='life' || (r.s===scenB && r.p===pers));
+function s4Draw(){
+  if(S4){ s4.rows.forEach(o=>{ const {r,k}=o; const pts=[],top=[]; for(let i=0;i<=60;i++){ const e=i*0.005; const v=benefit(e,r.s,r.p,basis,r.sc,death)/DC; pts.push(EX(e),0,RZ(k),EX(e),BY(v),RZ(k)); top.push(V(EX(e),BY(v),RZ(k))); }
+      const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3)); const idx=[]; for(let i=0;i<60;i++){ const a=i*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); } g.setIndex(idx); g.computeVertexNormals();
+      o.m.geometry.dispose(); o.m.geometry=g; o.l.geometry.dispose(); o.l.geometry=new THREE.BufferGeometry().setFromPoints(top);
+      const on=isCur(r); o.m.material.opacity=on?0.6:0.14; o.l.material.opacity=on?1:0.35; o.l.material.color.set(on?0xd7263d:0x111522);
+      const v=benefit(eff,r.s,r.p,basis,r.sc,death)/DC; o.mk.position.set(EX(eff),BY(v),RZ(k)); o.mk.scale.setScalar(on?1.4:0.5);
+      if(on){ s4.cur.p=o.mk.position.clone().add(V(0,1.2,0)); s4.cur.html=`B/C ${num(v,2)}`; } }); }
+  const B=benefit(eff,scenB,pers,basis,scopeB,death), bc=B/DC, npv=B-DC, unit=B/eff;
+  document.getElementById('effv').textContent=pct(eff,1);
+  document.getElementById('ncv').textContent=num(ncomp)+'명';
+  document.getElementById('bcout').innerHTML=`${num(bc,2)}<small> B/C</small>`;
+  const isRep = scopeB==='life'&&scenB==='B'&&pers==='5년 반감'&&basis==='pv'&&!death;
+  document.getElementById('bcsub').textContent = (isRep&&Math.abs(eff-0.0832366589)<5e-4?'보고서 대표값과 같은 조건':isRep?'보고서 기준 조건(효과만 변경)':'보고서 대표 조건과 다른 조건') + (bc<1?' · 투입 비용보다 편익이 작음':'');
+  const kv=[[won(B),'편익 B(이수자 1인당)'],['635.1만 원','투입 비용 ΔC'],[won(npv),'순편익(1인당)'],[pct(DC/unit,1),'손익분기 효과'],[won(npv*ncomp),`이수 ${num(ncomp)}명 순편익`],[bc>=1?`${num((bc-1)*100,1)}%`:'—','투자수익률']];
+  document.getElementById('bckv').innerHTML=kv.map(([a,b],i)=>`<div class="${(i===2||i===4)&&npv<0?'neg':''}"><b>${a}</b><span>${b}</span></div>`).join('');
+  document.getElementById('death').disabled = !deathOK() || scopeB!=='life';
+  document.querySelectorAll('#scen .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===scenB));
+  document.querySelectorAll('#pers .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===pers));
+  document.querySelectorAll('#effpre .btn').forEach(b=>b.setAttribute('aria-pressed',Math.abs(+b.dataset.v-eff)<5e-4));
+  drawTrend(); drawT4();
+}
+function drawTrend(){ const s=document.querySelector('#trend svg'), W=s.clientWidth, H=s.clientHeight; if(!W) return;
+  const pad={l:30,r:8,t:8,b:22}, ser=scopeB==='life'?PERS.map(([p,pn])=>({n:pn,f:e=>benefit(e,scenB,p,basis,'life',death)/DC,on:p===pers})):[{n:'3년 내 재복역',f:e=>benefit(e,'B','5년 반감',basis,scopeB,false)/DC,on:true}];
+  const ymax=Math.max(2,Math.min(12,Math.ceil(Math.max(...ser.map(x=>x.f(0.3)))))); const X=e=>pad.l+e/0.3*(W-pad.l-pad.r), Y=v=>H-pad.b-Math.min(v,ymax)/ymax*(H-pad.t-pad.b);
+  let o=''; for(let t=0;t<=ymax;t+=ymax>6?2:1) o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pad.l-6}" y="${Y(t)+4}" font-size="11" text-anchor="end" fill="var(--mute)">${t}</text>`;
+  [0,0.1,0.2,0.3].forEach(e=>o+=`<text x="${X(e)}" y="${H-6}" font-size="11" text-anchor="middle" fill="var(--mute)">${e*100}%</text>`);
+  o+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(1)}" y2="${Y(1)}" stroke="#d7263d" stroke-dasharray="4 3"/>`;
+  ser.forEach(x=>{ let d=''; for(let i=0;i<=60;i++){ const e=i*0.005; d+=(i?'L':'M')+X(e).toFixed(1)+' '+Y(x.f(e)).toFixed(1); } o+=`<path d="${d}" fill="none" stroke="${x.on?'#1240e0':'#9aa3b8'}" stroke-width="${x.on?2.5:1.4}"/>`;
+    if(W>360) o+=`<text x="${X(0.3)-4}" y="${Y(x.f(0.3))-5}" font-size="11" text-anchor="end" fill="${x.on?'#1240e0':'var(--mute)'}">${x.n}</text>`; });
+  const cur=ser.find(x=>x.on); o+=`<circle cx="${X(eff)}" cy="${Y(cur.f(eff))}" r="5" fill="#d7263d"/>`;
+  s.innerHTML=o; }
+function drawT4(){ document.querySelector('#t4 tbody').innerHTML = ROWS.map(r=>{ const u=benefit(1,r.s,r.p,basis,r.sc,death); const rep=r.sc==='life'&&r.s==='B'&&r.p==='5년 반감'&&basis==='pv'&&!death;
+  return `<tr class="${isCur(r)?'hl':''}"><td>${esc(r.n)}${rep?' <span class="tag">보고서 대표</span>':''}</td>${EP.map(([e])=>`<td class="n">${num(e*u/DC,2)}</td>`).join('')}<td class="n">${pct(DC/u,1)}</td></tr>`; }).join('');
+  document.getElementById('n4').textContent = `평가 기준: ${document.getElementById('basis').selectedOptions[0].text}${death&&deathOK()?', 조기 사망 감소 미반영(사망 관련 비중 49.1% 제외 근사)':''}. 보고서 본문 수치는 B 기준·현재가치 4.5%의 값(1.04·1.93·4.78, 4.44·4.63, A 1.12·C 2.67, 하한 0.22·0.28)이며, 그 밖의 조합은 같은 모형으로 계산한 참고값이다. 3년 내 재복역 기준은 재복역률 차이 × 재복역 1건당 비용(5,035.7만·6,655.3만 원) × 할인계수 0.944로 산정하며, 중독 경과·효과 지속·할인 기준과 무관하다.`; }
+document.getElementById('effpre').innerHTML=EP.map(([e,t])=>`<button class="btn" data-v="${e}">${t}</button>`).join('')+`<button class="btn" data-v="be">손익분기</button>`;
+document.getElementById('effpre').addEventListener('click',e=>{ const b=e.target.closest('button[data-v]'); if(!b) return; eff = b.dataset.v==='be' ? DC/benefit(1,scenB,pers,basis,scopeB,death) : +b.dataset.v; eff=Math.min(0.3,eff); document.getElementById('eff').value=eff; s4Draw(); });
+document.getElementById('eff').addEventListener('input',e=>{ eff=+e.target.value; s4Draw(); });
+document.getElementById('scen').innerHTML=SCN.map(([v,t])=>`<button class="btn" data-v="${v}">${t}</button>`).join('');
+document.getElementById('pers').innerHTML=PERS.map(([v,t])=>`<button class="btn" data-v="${v}">${t}</button>`).join('');
+document.getElementById('scen').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; scenB=b.dataset.v; if(!deathOK()){death=false;document.getElementById('death').checked=false;} s4Draw(); });
+document.getElementById('pers').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; pers=b.dataset.v; s4Draw(); });
+document.getElementById('basis').addEventListener('change',e=>{ basis=e.target.value; if(!deathOK()){death=false;document.getElementById('death').checked=false;} s4Draw(); });
+document.getElementById('scopeB').addEventListener('change',e=>{ scopeB=e.target.value; s4Draw(); });
+document.getElementById('death').addEventListener('change',e=>{ death=e.target.checked; s4Draw(); });
+document.getElementById('ncomp').addEventListener('input',e=>{ ncomp=+e.target.value; s4Draw(); });
+new ResizeObserver(drawTrend).observe(document.getElementById('trend'));
+
+/* ================= 보기 전환·그리기 루프 ================= */
+const VIEWS={system:{el:'v-system',init:initS1,get:()=>S1,stage:'s1'},path:{el:'v-path',init:initS2,get:()=>S2,stage:'s2'},lambda:{el:'v-lambda',init:initS3,get:()=>S3,stage:'s3'},bc:{el:'v-bc',init:initS4,get:()=>S4,stage:'s4'}};
+const done={}; let cur='system';
+function show(k){ if(!VIEWS[k]) k='system'; cur=k;
+  Object.entries(VIEWS).forEach(([n,v])=>document.getElementById(v.el).classList.toggle('on',n===k));
+  document.querySelectorAll('nav.tabs a').forEach(a=>a.setAttribute('aria-current',a.getAttribute('href')==='#'+k?'page':'false'));
+  if(!done[k]){ done[k]=true; const ok = HAS3D && VIEWS[k].init(); if(!ok) document.querySelector('#'+VIEWS[k].stage+' .nogl').style.display='grid';
+    if(k==='lambda') s3Draw(); if(k==='bc') s4Draw(); if(k==='path') s2Select(null); if(k==='system'){ s1Panel(null); s1Refresh(); } }
+}
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+(function loop(){ const S=VIEWS[cur].get(); if(S) S.frame(); requestAnimationFrame(loop); })();
+wireRot(document.getElementById('s1rot'),()=>S1); wireRot(document.getElementById('s2rot'),()=>S2); wireRot(document.getElementById('s3rot'),()=>S3); wireRot(document.getElementById('s4rot'),()=>S4);
+['s1','s2','s3','s4'].forEach(k=>document.getElementById(k+'home').onclick=()=>{ const S={s1:S1,s2:S2,s3:S3,s4:S4}[k]; if(S) S.reset(); if(k==='s2') s2Select(null); if(k==='s1'){ s1Sel=null; s1Panel(null); s1Refresh(); } });
+document.getElementById('s1names').onclick=e=>{ s1Names=!s1Names; e.currentTarget.setAttribute('aria-pressed',s1Names); };
+document.getElementById('s2pc').onclick=e=>{ s2PC=!s2PC; e.currentTarget.setAttribute('aria-pressed',s2PC); e.currentTarget.textContent=s2PC?'값: 1인당':'값: 총액'; };
+show(location.hash.slice(1)||'system');
+}
+</script>
+</body>
+</html>

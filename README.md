@@ -171,7 +171,6 @@ python pipeline/run.py
 
 1. 팀 결정 9건(「구조_스위치」)과 공개통계 수집 뒤, 제3장 계산 시트를 「원단위계산」처럼 만들어 「구조_변수」 값을 잇는다.
 2. 구조도가 `dist/data.json`을 읽게 바꿔, 숫자와 분류를 손으로 적는 부분을 없앤다.
-3. 진행판(Claude Artifact) 링크 https://claude.ai/artifact/BgZ4KRaZP8LqdFtFDncmWm 와 구조도 링크 https://claude.ai/artifact/54Gi8pYbXpjHheJb7tkY6b 는 Claude에게 "dist 기준으로 갱신"을 요청해 다시 올린다.
 
 ## 판 기록
 
